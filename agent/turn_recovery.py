@@ -1730,7 +1730,16 @@ def _eager_fallback_status(classified: Any, is_upstream: bool, is_transport_fail
         return "⚠️ Billing or credits exhausted — switching to fallback provider..."
     if is_transport_failure:
         return "⚠️ Provider unreachable — switching to fallback provider..."
-    return "⚠️ Rate limited — switching to fallback provider..."
+    # LOCAL 2026-11-13 (Jose «revisa qué pasó»): never call an unproven failure a rate limit.
+    # A real 429 keeps the plain label; anything else shows its status + a short summary so
+    # e.g. a 503 «credential validation failed» is not reported as quota.
+    _status = getattr(classified, "status_code", None)
+    if _status == 429:
+        return "⚠️ Rate limited (HTTP 429) — switching to fallback provider..."
+    _summary = " ".join(str(getattr(classified, "message", "") or "").split())[:90]
+    _code = f"HTTP {_status}" if _status else "no HTTP status"
+    return (f"⚠️ Provider error treated as rate limit ({_code}"
+            f"{': ' + _summary if _summary else ''}) — switching to fallback provider...")
 
 
 def activate_codex_app_server_fallback(agent: Any, result: dict[str, Any]) -> bool:

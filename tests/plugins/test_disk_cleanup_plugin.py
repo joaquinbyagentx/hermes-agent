@@ -250,6 +250,36 @@ class TestProfileUserTreesNeverCleaned:
         assert keep.exists(), "session-end cleanup must not touch workspace project files"
         assert not scratch.exists(), "root-level scratch files are still cleaned up"
 
+    def test_nested_test_files_survive_any_session_end(self, _isolate_env):
+        """Regression (live data loss): ``apps/<app>/tests/test_jobs.py`` written with write_file
+        (and later restored with a terminal ``cp``) was tracked as "test" and unlinked when an
+        unrelated cron session's turn ended. A ``test_*`` file nested in ANY HERMES_HOME subtree
+        is never disposable by name; root-level scratch still is."""
+        pi = _load_plugin_init()
+        dg = _load_lib()
+        app_test = _isolate_env / "apps" / "quota-monitor" / "tests" / "test_jobs.py"
+        task_test = _isolate_env / "tasks" / "site-v9" / "regina" / "test_v9.py"
+        copied = _isolate_env / "apps" / "quota-monitor" / "tests" / "test_copy.py"
+        scratch = _isolate_env / "test_scratch.py"
+        for p in (app_test, task_test, scratch):
+            p.parent.mkdir(parents=True, exist_ok=True)
+            _run_tool(pi, "write_file", {"path": str(p), "content": "x"},
+                      create=lambda p=p: p.write_text("x"), session_id="s_main")
+        _run_tool(pi, "terminal", {"command": f"cp {app_test} {copied}"},
+                  create=lambda: copied.write_text("x"), session_id="s_main")
+        for p in (app_test, task_test, copied):
+            assert dg.guess_category(p) is None, p
+        assert dg.guess_category(scratch) == "test"
+
+        # A stale pre-fix "test" entry for a nested file is dropped by quick(), not deleted.
+        stale = dg.load_tracked() + [{"path": str(app_test.resolve()), "category": "test",
+                                      "timestamp": datetime.now(UTC).isoformat(), "size": 1}]
+        dg.save_tracked(stale)
+        pi._on_session_end(session_id="s_cron_other", completed=True, interrupted=False)
+        assert app_test.exists() and task_test.exists() and copied.exists()
+        assert not scratch.exists(), "root-level scratch is still cleaned up"
+        assert all(i["path"] != str(app_test.resolve()) for i in dg.load_tracked())
+
     def test_empty_dir_sweep_skips_workspace(self, _isolate_env):
         """Empty dirs inside a project tree are meaningful (``data/``, ``.artifacts/``)
         and must survive the empty-dir sweep; unprotected empty top levels are still swept."""

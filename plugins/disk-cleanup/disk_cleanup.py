@@ -421,6 +421,12 @@ def guess_category(path: Path) -> Optional[str]:
             return "cron-output" if len(rel.parts) >= 3 and rel.parts[1] == "output" else None
         if top == "cache":
             return "temp"
+        if len(rel.parts) > 1:
+            # A file nested in any HERMES_HOME subtree (``apps/<app>/tests/test_jobs.py``,
+            # ``tasks/<t>/test_v9.py``) belongs to that tree's owner: a ``test_*`` name there is
+            # a real test, not session scratch, and "test" items are unlinked at age 0 when ANY
+            # session's turn ends. Only root-level scratch (and /tmp/hermes-*) is disposable by name.
+            return None
     name = path.name
     if name.startswith(_TEST_PATTERNS) or name.endswith(_TEST_SUFFIXES):
         # Git-owned trees manage their own files: never classify a test_* there as disposable,

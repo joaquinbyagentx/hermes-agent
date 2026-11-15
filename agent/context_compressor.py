@@ -2240,8 +2240,9 @@ class ContextCompressor(
         # compression.max_summary_tokens: an explicit target wins over the window-derived ceiling so a
         # slow local summariser can be told to write a shorter summary (update_model() may reset the
         # cached value, but never the override).
-        if self.summary_tokens_override:
-            return int(self.summary_tokens_override)
+        _override = getattr(self, "summary_tokens_override", None)
+        if _override:
+            return int(_override)
         if self._max_summary_tokens is None:
             self._max_summary_tokens = min(int(self.context_length * 0.05), _SUMMARY_TOKENS_CEILING)
         return self._max_summary_tokens
